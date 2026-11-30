@@ -113,9 +113,9 @@ main · METADATA · LIST / READ · *
 检查。可用 RBAC_STORE_TEST_USER、RBAC_STORE_TEST_PASSWORD 指定隔离测试账号；默认账号为 postgres、密码为公开测试常量 policy-test-only。以上变量只用于测试，
 每个用例使用独立 schema，不得指向生产数据库。CI 不构建或部署另一个仓库。
 
-当前编译输入为正式宿主 commit `1765441f3b6ff24a4b2250ade82877e2d5d28f3b`（成功 CI `45795525445`，
+当前编译输入为正式宿主 commit `4c5ba4d59ab231c00e84722aac4865c8074e0d01`（成功 CI `46373108361`，
 五个 job 成功并完成正式推广），镜像 digest
-`182e03ce88803dc6718bc0d32729e1002af0321fe1dc18d41925342aad17b988`；host executable SHA256 为 `18b390e1a2ba1452ce9729b1f149e0d6457735f762395c393b13b1ee9f628fb7`。
+`4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c`；正式 arm64 host executable SHA256 为 `a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369`。
 本机独立提取的 executable SHA256 由 `.integration/host-provenance.json` 记录，
 正式 CI artifact 保留该 provenance；不得沿用前一镜像的提取 hash。
 该正式宿主基于 Kestra v2.0.13；Micronaut platform 为 4.10.22，宿主 core/inject 为
@@ -359,7 +359,12 @@ NAMESPACE grant 的规范输入为 `company`、`company.*`、`!company` 或 `!co
 普通 grants，保存后读回并验证允许/拒绝。真实 grants 变更保持原策略修订与评估失效边界。
 旧版本不能读取含 ! 的新目录，V1 provider 也不能消费 V2；回退必须恢复匹配备份与产物。
 尚未适配的 bulk/import/backfill 等路径拒绝，不能计为支持；本轮不新增特殊功能许可。
-非 FLOW/EXECUTION 的受限 ID 查询未普遍受宿主支持，必须失败关闭。
+当前固定正式宿主支持 NAMESPACE_FILE 受限路径的 COMPLETE_QUERY 与精确 READ：
+NAMESPACE_FILE_METADATA 在 SQL 中使用 path 精确过滤，namespace/path 项保持关联，
+tenant、deleted、当前/历史 revision 及其他条件继续求交，在分页和 total 前执行。
+路径 ID 不解释为前缀许可；列表仍在同一 scope 内求 READ/LIST 交集，不改变插件策略。
+这不授予写入或删除，也不把 Flow 运行单文件读取服务的许可扩展为文件列表。
+其他未适配资源的受限 ID 查询继续失败关闭；生产列表、读取与拒绝副作用由部署仓验收。
 
 新增 UI 文案提供中文和英文；其余11语言使用英文回退，仅检查key、非空及插值参数，
 不声称翻译质量通过。生产登录、数据范围及无副作用仍由部署仓验证。
