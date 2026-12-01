@@ -127,44 +127,58 @@ function beforeTabLeave(target) {
       const viewGeneration = ++generation
       tabPrefetchGeneration = viewGeneration
       const context = props.context, id = groupId.value, base = groupBase.value
-      const origin = contextFullPath(context), subject = caps.value?.subject
-      const client = createClient(() => context)
+      const origin = contextFullPath(context), initialCapability = caps.value
+      const subject = initialCapability?.subject, issuer = initialCapability?.issuer
       const current = () => !disposed && viewGeneration === generation && !context.signal?.aborted &&
         context.tenant === props.context.tenant && context.apiBase === props.context.apiBase &&
-        context.request === props.context.request && context.signal === props.context.signal &&
+        context.signal === props.context.signal &&
         origin === contextFullPath(props.context)
       const authorized = capability => {
-        if (subject !== capability.subject) {
+        if (subject !== capability.subject || issuer !== capability.issuer) {
           throw {status: 401, code: 'stale_identity'}
         }
         if (!capability.allowed || !capability.identityRead) throw {status: 403}
-        if (['identityManagement', 'localPolicyRead', 'localPolicyManagement', 'userDirectory'].some(key => caps.value?.[key] !== capability[key])) {
-          loaded.value = false; clearSensitive()
-        }
+        if (['identityManagement', 'localPolicyRead', 'localPolicyManagement', 'userDirectory'].some(key => (initialCapability?.[key] === true) !== (capability[key] === true))) throw {status: 403}
         caps.value = capability
       }
       busy.value = true; error.value = ''; conflicted.value = false
       try {
-        const capability = await client.capabilities(id)
+        for (let attempt = 0; attempt < 3 && current(); attempt++) {
+          const request = props.context.request, client = createClient(props.context)
+          try {
+            const capability = await client.capabilities(id)
+            if (!current()) return
+            if (request !== props.context.request) continue
+            authorized(capability)
+            const g = await client.applicationGroup(id)
+            if (!current()) return
+            if (request !== props.context.request) continue
+            const rows = await collectPages(async (page, size) => {
+              if (!current() || request !== props.context.request) throw new DOMException('Cancelled', 'AbortError')
+              const result = await (target === 'scopes' ? client.applicationGroupScopes(id, page, size) : client.applications(id, page, size))
+              if (!current() || request !== props.context.request) throw new DOMException('Cancelled', 'AbortError')
+              return result
+            }, context.signal, g.revision)
+            if (!current()) return
+            if (request !== props.context.request) continue
+            const latest = await client.capabilities(id)
+            if (!current()) return
+            if (request !== props.context.request) continue
+            authorized(latest)
+            const first = ordered(rows, target === 'scopes' ? 'key' : 'clientId')[0]
+            const key = first ? (target === 'scopes' ? encodeURIComponent(first.key) : encodeKey(first.clientId)) : ''
+            const destination = base + '/' + target + (key ? '/' + key : '')
+            busy.value = false
+            await navigateHost(destination, {replace: true})
+            return
+          } catch (problem) {
+            if (!current()) return
+            if (request !== props.context.request) continue
+            throw problem
+          }
+        }
         if (!current()) return
-        authorized(capability)
-        const g = await client.applicationGroup(id)
-        if (!current()) return
-        const rows = await collectPages(async (page, size) => {
-          if (!current()) throw new DOMException('Cancelled', 'AbortError')
-          const result = await (target === 'scopes' ? client.applicationGroupScopes(id, page, size) : client.applications(id, page, size))
-          if (!current()) throw new DOMException('Cancelled', 'AbortError')
-          return result
-        }, context.signal, g.revision)
-        if (!current()) return
-        const latest = await client.capabilities(id)
-        if (!current()) return
-        authorized(latest)
-        const first = ordered(rows, target === 'scopes' ? 'key' : 'clientId')[0]
-        const key = first ? (target === 'scopes' ? encodeURIComponent(first.key) : encodeKey(first.clientId)) : ''
-        const destination = base + '/' + target + (key ? '/' + key : '')
-        busy.value = false
-        await navigateHost(destination, {replace: true})
+        throw {status: 503, code: 'unstable_context'}
       } catch (problem) {
         if (current() && problem.name !== 'AbortError') failure(problem)
       } finally {
@@ -535,7 +549,7 @@ watch(() => contextFullPath(props.context), value => {
   discardGuard(() => {void load(value, false, preserveView)}, preserveView || queryRefreshing.value || tabPrefetchGeneration === generation)
 }, {immediate: true})
 watch([() => props.context.tenant, () => props.context.apiBase], () => {queryNavigationEpoch++; pendingQueryTarget = null; generation++; caps.value = null; clearSensitive(); void load()})
-watch([() => props.context.request, () => props.context.signal], () => {
+watch(() => props.context.signal, () => {
   if (tabPrefetchGeneration !== generation) return
   generation++; tabPrefetchGeneration = null; busy.value = false
 })

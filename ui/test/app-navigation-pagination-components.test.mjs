@@ -371,4 +371,66 @@ for(const changed of ['identity','permission'])test('App default acknowledgement
  }finally{gate.resolve();data.resolve();v.close()}
 })
 
+for(const stage of ['initial','final'])for(const change of ['request','identity','issuer','permission','management','localPolicy','userDirectory','signal','aborted','tenant','apiBase','path'])test('App tab prefetch handles '+stage+' context '+change+' without stale navigation',async()=>{
+ const v=await mountScenario('application-groups/g/scopes/a','scope'),gate=deferred(),entered=deferred()
+ try{
+  const request=v.state.context.request
+  let capabilities=0,latestCapabilities=0
+  const controller=new AbortController()
+  v.state.context={...v.state.context,signal:controller.signal,request:async(url,options)=>{
+   if(url.includes('/capabilities')&&++capabilities===(stage==='initial'?1:2)){entered.resolve();await gate.promise}
+   return request(url,options)
+  }}
+  await tick();click(v.container.querySelector('#tab-applications'));await entered.promise
+  if(change==='aborted')controller.abort()
+  const changes=change==='signal'?{signal:new AbortController().signal}:change==='tenant'?{tenant:'other'}:change==='apiBase'?{apiBase:'/api/v1/other'}:change==='path'?{path:'application-groups/g',fullPath:'application-groups/g'}:{}
+  v.state.context={...v.state.context,...changes,request:async(url,options)=>{
+   if(url.includes('/capabilities')){
+    latestCapabilities++
+    const result=await request(url,options),body=await result.json()
+    if(change==='identity')body.subject='other-user'
+    if(change==='issuer')body.issuer='other-issuer'
+    if(change==='permission')body.identityRead=false
+    if(change==='management')body.identityManagement=false
+    if(change==='localPolicy')body.localPolicyManagement=true
+    if(change==='userDirectory')body.userDirectory=false
+    return response(body)
+   }
+   return request(url,options)
+  }}
+  await tick();gate.resolve()
+  if(change==='request'){
+   await wait(()=>v.state.context.fullPath==='application-groups/g/applications/~Y2xpZW50'&&v.container.querySelector('main').getAttribute('aria-busy')==='false','same-context request refresh swallowed tab navigation')
+   assert(latestCapabilities>=2,'latest transport must revalidate capabilities before and after fresh data')
+   assert.deepEqual(v.navigations,[{target:'application-groups/g/applications/~Y2xpZW50',allowed:true,replace:true}])
+  }else{
+   if(['identity','issuer','permission','management','localPolicy','userDirectory'].includes(change))await wait(()=>v.container.querySelector('[data-test="sign-in-again"]'),'changed identity or permission did not deny')
+   else await tick()
+   assert.equal(v.navigations.length,0,'obsolete tab intent navigated after context change')
+   assert.equal(v.container.querySelector('[data-test="application-detail"]'),null)
+  }
+  assert.equal(v.requests.filter(row=>row.method!=='GET').length,0)
+ }finally{gate.resolve();v.close()}
+})
+
+test('App tab prefetch bounds continuously refreshed final capabilities without navigating',async()=>{
+ const v=await mountScenario('application-groups/g/scopes/a','scope')
+ try{
+  const request=v.state.context.request
+  let capabilities=0
+  const rotating=async(url,options)=>{
+   if(url.includes('/capabilities')&&++capabilities>1)v.state.context={...v.state.context,request:(...args)=>rotating(...args)}
+   return request(url,options)
+  }
+  v.state.context={...v.state.context,request:rotating};await tick()
+  click(v.container.querySelector('#tab-applications'))
+  await wait(()=>v.container.querySelector('[data-test="request-error"]'),'unstable request context did not fail')
+  assert.equal(capabilities,4,'first attempt final check and two bounded fresh attempts')
+  assert.equal(v.container.querySelector('main').getAttribute('aria-busy'),'false')
+  assert.equal(v.navigations.length,0)
+  assert.equal(v.state.context.fullPath,'application-groups/g/scopes/a')
+  assert.equal(v.requests.filter(row=>row.method!=='GET').length,0)
+ }finally{v.close()}
+})
+
 test.after(()=>{hooks.deregister();window.happyDOM.abort()})

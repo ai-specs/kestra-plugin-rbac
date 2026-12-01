@@ -15,7 +15,7 @@ export const behaviors = [
   'inline-discard', 'credential-copy-retry', 'theme-switch-refresh-system',
   'default-application-continuity-query', 'default-scope-continuity-query',
   'default-selection-rejection-clears', 'default-selection-identity-change',
-  'default-selection-rapid-navigation'
+  'default-selection-rapid-navigation', 'tabs-context-refresh-repeated-navigation'
 ]
 export const cases = themes.flatMap(theme => locales.flatMap(locale => widths.flatMap(width => behaviors.map(behavior => ({
   id: `plugin-ui/${theme}/${locale}/${width}/${behavior}`, theme, locale, width, behavior

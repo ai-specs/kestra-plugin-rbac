@@ -35,6 +35,8 @@ if(qs.get('namespaceGrant')) {
 }
 let scenario = qs.get('state') || 'normal', release, saveRelease
 let holdWrites = false
+let refreshCapabilitiesContext = false
+let capabilityStatus = 200
 const requests = []
 const navigations = []
 const requestHolds = new Map()
@@ -59,6 +61,7 @@ async function request(path, options={}) {
     const hold = requestHolds.get(route)
     hold.entered = true
     await hold.promise
+    if (hold.status) return response({code:'obsolete_transport'},hold.status)
   }
   if (scenario === 'loading') await new Promise(resolve=>{release=resolve})
   if (scenario === 'error') return response({code:'dependency_unavailable'},503)
@@ -73,7 +76,10 @@ async function request(path, options={}) {
     if (route.endsWith('/rotate')) return response({clientId:'client',credentialRevision:2,clientSecret:'fixture-secret-only'})
     return response({...input,revision:2})
   }
-  if (route === '/capabilities') return response(capability)
+  if (route === '/capabilities') {
+    if (refreshCapabilitiesContext) {context=makeContext(context.fullPath);mounted.update(context)}
+    return response(capability,capabilityStatus)
+  }
   if (route === '/application-groups') return page([group])
   if (route === '/application-groups/team') return response(group)
   if (route.endsWith('/scopes')) return page([{key:'read',name:'Read scope',revision:1}])
@@ -93,7 +99,7 @@ const controller = new AbortController()
 const styles = ['/plugin/kestra-rbac-ui.css']
 function makeContext(path) {
   const url = new URL(path, 'http://fixture.invalid/')
-  return {contractVersion:1,apiBase:'/api/v1/main',tenant:'main',path:url.pathname.slice(1),fullPath:path,query:Object.fromEntries(url.searchParams),locale,theme:effective(),styles,signal:controller.signal,request,
+  return {contractVersion:1,apiBase:'/api/v1/main',tenant:'main',path:url.pathname.slice(1),fullPath:path,query:Object.fromEntries(url.searchParams),locale,theme:effective(),styles,signal:controller.signal,request:(...args)=>request(...args),
     navigate:async(next,options={})=>{
       if (!(await mounted.beforeNavigate(next))) {navigations.push({target:next,status:'guard-rejected'});return false}
       const navigation = {target:next,replace:Boolean(options.replace),status:'pending'}
@@ -124,7 +130,7 @@ window.addEventListener('popstate',async event=>{
   if(await mounted.beforeNavigate(next)){context=makeContext(next);mounted.update(context)}
   else history.pushState({extensionPath:context.fullPath},'',location.href)
 })
-function updateTheme(value){theme=value;context={...context,theme:effective()};mounted.update(context)}
+function updateTheme(value){theme=value;context={...makeContext(context.fullPath),theme:effective()};mounted.update(context)}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>updateTheme(theme))
 let refApp, refScope
 async function reference(open=true) {
@@ -144,7 +150,9 @@ async function reference(open=true) {
   refApp.use(i18n);refApp.mount(content)
 }
 window.fixture={ready:true,requests,navigations,reference,locale,messages:messages[locale],navigate:path=>context.navigate(path),
-  holdRequest,releaseRequest:route=>{const hold=requestHolds.get(route);requestHolds.delete(route);hold?.release()},
+  refreshCapabilitiesContext:value=>{refreshCapabilitiesContext=value},
+  capabilityStatus:value=>{capabilityStatus=value},
+  holdRequest,releaseRequest:(route,status)=>{const hold=requestHolds.get(route);requestHolds.delete(route);if(hold){hold.status=status;hold.release()}},
   holdNavigation,
   releaseNavigation:()=>releaseNavigation?.(),
   rejectNavigation:(prefix,status)=>{navigationRejection={prefix,status}},

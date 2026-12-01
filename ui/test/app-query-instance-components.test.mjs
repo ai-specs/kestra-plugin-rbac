@@ -451,7 +451,7 @@ for(const mode of ['identity-before-list','identity-after-list','permission','de
   assert(!view.container.querySelector('[data-test="group-edit"]'));assert(!view.container.querySelector('[data-test="scope-detail"]'))
  }finally{view.close()}
 })
-for(const change of ['path','tenant','request','signal','abort','dispose'])test('App late tab list after '+change+' cannot navigate or overwrite a newer view',async()=>{
+for(const change of ['path','tenant','request','request-error','signal','abort','dispose'])test('App late tab list after '+change+' cannot navigate or overwrite a newer view',async()=>{
  const pending=deferred();let started=false
  const view=await mountTabApp(path=>{if(path.includes('/scopes?')){started=true;return pending.promise}})
  let closed=false
@@ -461,23 +461,24 @@ for(const change of ['path','tenant','request','signal','abort','dispose'])test(
   else if(change==='abort'){const controller=new AbortController();view.state.context={...view.state.context,signal:controller.signal};controller.abort()}
   else if(change==='path')view.state.context={...view.state.context,path:'users',fullPath:'users'}
   else if(change==='tenant')view.state.context={...view.state.context,tenant:'other'}
-  else if(change==='request'){
+  else if(change.startsWith('request')){
    const request=view.state.context.request
-   view.state.context={...view.state.context,request:(...args)=>request(...args)}
+   view.state.context={...view.state.context,request:(path,options)=>path.includes('/capabilities')?response({code:'forbidden'},403):request(path,options)}
   }else view.state.context={...view.state.context,signal:new AbortController().signal}
-  await tick();pending.resolve(tabPage([{key:'stale-sensitive-scope',name:'Old identity',revision:1}]))
+  await tick();pending.resolve(change==='request-error'?response({code:'old_transport_unavailable'},503):tabPage([{key:'stale-sensitive-scope',name:'Old identity',revision:1}]))
   await tick();await tick()
   assert.deepEqual(view.navigations,[],'late list must not initiate old tab navigation')
   if(!closed){
    await wait(()=>tabSettled(view),'obsolete tab read retained busy')
    assert(!view.container.textContent.includes('stale-sensitive-scope'))
+   if(change.startsWith('request')){assert(view.container.querySelector('[data-test="sign-in-again"]'));assert(!view.container.textContent.includes('Protected group'))}
    assert.equal(view.state.context.fullPath,change==='path'?'users':'application-groups/kestra-a')
    if(change==='path')assert(view.container.querySelector('.customize-button'),'accepted new path must load users')
   }
  }finally{pending.resolve(tabPage([]));if(!closed)view.close()}
 })
 
-for(const mode of ['revision','field-order','read-only','manage-change'])test('App same-subject tab prefetch accepts '+mode+' without false authorization denial',async()=>{
+for(const mode of ['revision','field-order','read-only','manage-change'])test('App same-subject tab prefetch checks '+mode+' against actual access',async()=>{
  let changed=false
  const view=await mountTabApp(path=>{
   if(!changed||!path.includes('/capabilities'))return
@@ -492,11 +493,17 @@ for(const mode of ['revision','field-order','read-only','manage-change'])test('A
    await wait(()=>tabSettled(view)&&!view.container.querySelector('[data-test="group-edit"]'),'read-only page did not reload')
   }
   changed=true;click(nativeTab(view,'scopes'))
+  if(mode==='manage-change'){
+   await wait(()=>view.container.querySelector('[data-test="sign-in-again"]')&&tabSettled(view),'changed management access must reject stale navigation')
+   assert.deepEqual(view.navigations,[]);assert(!view.container.textContent.includes('Protected group'))
+   assert(!view.container.querySelector('[data-test="group-edit"]'));assert(!view.container.querySelector('[data-test="scope-detail"]'))
+   return
+  }
   await wait(()=>view.state.context.fullPath.endsWith('/scopes/scope-a')&&tabSettled(view),'permitted metadata/permission change blocked navigation')
   assert.deepEqual(view.navigations,['application-groups/kestra-a/scopes/scope-a'])
   assert(!view.container.querySelector('[data-test="sign-in-again"]'));assert(!view.container.querySelector('[data-test="request-error"]'))
   assert(view.container.querySelector('[data-test="scope-detail"]'))
-  if(mode==='read-only'||mode==='manage-change')assert(![...view.container.querySelectorAll('[data-test="scope-detail"] button')].some(node=>node.textContent.trim()==='Edit'))
+  if(mode==='read-only')assert(![...view.container.querySelectorAll('[data-test="scope-detail"] button')].some(node=>node.textContent.trim()==='Edit'))
  }finally{view.close()}
 })
 for(const preference of ['theme','locale','signal'])test('App '+preference+' context with new request wrapper preserves inline draft and leave guard',async()=>{
@@ -512,22 +519,24 @@ for(const preference of ['theme','locale','signal'])test('App '+preference+' con
   assert.deepEqual(view.navigations,[])
  }finally{view.close()}
 })
-for(const preference of ['theme','locale'])test('App '+preference+' wrapper invalidates old tab prefetch without navigation or identity denial',async()=>{
- const pending=deferred();let started=false,pause=true
+for(const oldStatus of [200,403,503])for(const preference of ['theme','locale'])test('App '+preference+' wrapper discards old tab '+oldStatus+' before fresh canonical navigation',async()=>{
+ const pending=deferred(),fresh=deferred();let started=false,pause=true,freshStarted=false
  const view=await mountTabApp(path=>{if(pause&&path.includes('/scopes?')){started=true;return pending.promise}})
  try {
   const detail=view.container.querySelector('[data-test="group-detail"]')
   click(nativeTab(view,'scopes'));await wait(()=>started,'prefetch did not start')
   const request=view.state.context.request
-  view.state.context={...view.state.context,request:(...args)=>request(...args),...(preference==='theme'?{theme:'dark'}:{locale:'zh_CN'})}
-  await wait(()=>tabSettled(view),'wrapper change did not release obsolete prefetch')
-  pending.resolve(tabPage([{key:'obsolete-scope',name:'Obsolete',revision:1}]))
-  await tick();await tick()
+  view.state.context={...view.state.context,request:(path,options)=>{if(path.includes('/scopes?')){freshStarted=true;return fresh.promise}return request(path,options)},...(preference==='theme'?{theme:'dark'}:{locale:'zh_CN'})}
+  pending.resolve(oldStatus===200?tabPage([{key:'obsolete-scope',name:'Obsolete',revision:1}]):response({code:'obsolete_transport_error'},oldStatus))
+  await wait(()=>freshStarted,'wrapper change did not reread list through fresh transport')
   assert.deepEqual(view.navigations,[]);assert.equal(view.container.querySelector('[data-test="group-detail"]'),detail)
   assert(!view.container.querySelector('[data-test="sign-in-again"]'));assert(!view.container.textContent.includes('obsolete-scope'))
-  pause=false;click(nativeTab(view,'scopes'));await wait(()=>view.state.context.fullPath.endsWith('/scopes/scope-a')&&tabSettled(view),'fresh tab attempt did not recover')
-  assert.deepEqual(view.navigations,['application-groups/kestra-a/scopes/scope-a'])
- }finally{pending.resolve(tabPage([]));view.close()}
+  assert(!view.container.querySelector('[data-test="request-error"]'))
+  pause=false;fresh.resolve(tabPage([{key:'fresh-scope',name:'Fresh scope',revision:1}]))
+  await wait(()=>view.state.context.fullPath.endsWith('/scopes/fresh-scope')&&tabSettled(view),'fresh tab attempt did not recover')
+  assert.deepEqual(view.navigations,['application-groups/kestra-a/scopes/fresh-scope'])
+  assert(!view.container.textContent.includes('obsolete-scope'))
+ }finally{pending.resolve(tabPage([]));fresh.resolve(tabPage([]));view.close()}
 })
 for(const preference of ['theme','locale','signal'])test('App '+preference+' wrapper preserves actual one-time credential and its navigation lock',async()=>{
  const view=await mountApp((path,options)=>path.endsWith('/users')&&options.method==='POST'?response({subject:'wrapper-account',revision:1,temporaryPassword:'isolated-wrapper-secret'}):undefined)

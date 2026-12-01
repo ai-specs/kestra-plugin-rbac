@@ -26,7 +26,7 @@ CI 安装 Chromium 时使用 `--with-deps`。Playwright 及浏览器 revision �
 Playwright webServer 管理并在执行结束关闭；不复用外部 server。
 
 矩阵定义唯一入口为 `matrix.mjs`：4 主题（light/dark/dark-2/system）×
-2 语言（en/zh_CN）× 3 宽度（1280/768/390）× 40 行为 = **960**。
+2 语言（en/zh_CN）× 3 宽度（1280/768/390）× 41 行为 = **984**。
 每个 ID 为 `plugin-ui/{theme}/{locale}/{width}/{behavior}`，顺序为 theme、locale、
 width、behavior 的嵌套展开。其他 11 语言沿用公开 SDK 的 key、非空与占位完整性门。
 `system` 由 transport 按原生 matchMedia 解析为 SDK 接受的主题，不新增偏好存储。
@@ -42,7 +42,7 @@ width、behavior 的嵌套展开。其他 11 语言沿用公开 SDK 的 key、�
 正式 artifact 名称仍为 `kestra-rbac-authorizer`，入口：
 
 - `.evidence/ui-browser/report.json`：逐项状态、计数、输入、最终输入与 runner errors。
-- `.evidence/ui-browser/manifest.json`：精确 960 行对象及 ID 顺序。
+- `.evidence/ui-browser/manifest.json`：精确 984 行对象及 ID 顺序。
 - `.evidence/ui-browser/inputs.json`：运行开始 provenance 及逐文件 hash。
 - `.evidence/ui-browser/jar-bundle.json`：真实 jar 和受测生产 bundle 的逐文件一致检查。
 - `.evidence/ui-browser/html/index.html`：人工审阅报告。
@@ -60,13 +60,13 @@ bundle 相对 jar 中 `ui-extensions/rbac/`（排除 `manifest.json`）。
 每行含 `id/theme/locale/width/behavior/status/durationMs/errors/attachments`。
 status 仅 `passed/failed/notRun/skipped`，summary 含
 `planned/executed/passed/failed/notRun/skipped`；executed=passed+failed。
-仅全部 960 通过、无 runner errors、开始和结束输入相同才可 gatePassed=true。
+仅全部 984 通过、无 runner errors、开始和结束输入相同才可 gatePassed=true。
 筛选单项执行仅供排查，其余明确 notRun，不能通过正式门。
 未知 console warning/error、page error、request failure、HTTP >=400 均使对应项失败；
 内存 transport 的拒绝状态不会生成真实 HTTP 失败或被网络 allowlist 忽略。
 
 root 应消费匹配正式源码提交的成功发布 artifact，核对 manifest 完整顺序、全部
-960 行 passed、summary 精确计数、errors=[]、七个输入与 finalInputs 全等，
+984 行 passed、summary 精确计数、errors=[]、七个输入与 finalInputs 全等，
 并自行从正式 jar 重新计算 bundleSha256。HTML、SDK 自测或 Happy DOM 不替代此报告。
 本地报告不证明发布、宿主装载或生产授权通过。
 
@@ -78,6 +78,18 @@ transport 可以暂停一次规范导航和指定读取；测试仍点击原生 
 慢旧响应释放后不得覆盖新 scope 页面。此门不证明生产身份或数据库授权通过。
 正式门使用 `.work/plugin-browser`，不复用外部 server。旧实现重放输入和报告单独保留，
 不得把旧输入或诊断配置作为正式门输入。
+
+连续 tab 导航另覆盖同路径 context 更新：transport 按宿主行为为每个 context 创建
+新的 request 函数，在预取 capabilities 期间刷新 context，再连续切换 scope 和应用三轮。
+每次只接受一次最终详情路径导航，核对原生选中状态、详情及零写请求；不把函数引用变化
+当作身份变化。插件仍检查 signal、tenant、API 和来源路径，并通过最新 request 复核
+issuer、subject 和实际管理能力。组件负例另验证身份、权限及生命周期变化拒绝旧导航。
+完整预取最多尝试三轮；任一读取遇到 request 更新时，丢弃该轮数据并从新 request
+重新读取能力、组和列表，再复核能力。三轮均遇到更新时显示异常且不导航，不得无限请求。
+相同行为包含此持续更新负例，核对请求次数和原选中 tab。
+每轮固定使用该轮 context 的 request；迟到结果和错误先核对轮次与 request 归属。
+旧 transport 的 403/503 不作为新 transport 的授权结论；新 transport 的拒绝仍清敏并阻止导航。
+连续 tab 行为同时执行这两组相反状态，真实浏览器检查旧错误后一次最终导航，以及新 403 后详情清除和零导航。
 
 ## 0384：精确 popup 实例回归
 
