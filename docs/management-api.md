@@ -1,25 +1,20 @@
 # 应用组管理接口契约
 
-状态：当前公开源码契约。宿主正式输入由 `host-contract.properties` 固定；正式插件
-检查点 `73fa96e6dbbb614daa466703b8355c54abff7727` 的成功 CI `40999171025` 已实际下载核对
-独立 Java286/PG108/生命周期24/UI172。该结果仅证明独立能力层，不代表之后源码或宿主
-输入变化已通过发布门，也不代表最终生产 HTTP/UI/Compose 组合通过。
-2026-10-27 R21 取代旧声明/实际策略双入口；自足模型、安装与显式升级形状见
-`application-groups.md` 顶部。用户/凭据已消费正式 UserDirectoryV2、TrustedIdentityV2、
-IdentityLifecycleParticipantV1 与 ClientCredentialsV1；ProjectionV2/currentResources 已接线，
-允许空资源 audiences 登记，不补 clientId；资源 audience 与登录 audience 规则仍分别校验。
-所有管理列表HTTP默认size=25；UI消费10/25/50/100。
-权限按key、目录按稳定key/subject先排序再分页，Unicode标识使用码点比较。
+本文是当前源码实现的持续 API 契约，不是单个版本的发布或生产验收报告。
+模型、安装和显式升级见 [应用组契约](application-groups.md)，历史检查点见
+[验证记录](validation.md)。宿主正式输入由 `host-contract.properties` 固定，
+标准账号、可信身份、生命周期与凭据只通过宿主公开 V2/V1 契约消费，不读宿主私有表。
+ProjectionV2 允许空资源 audiences，不补 clientId；资源 audience 与登录 audience 分别校验。
+管理列表 HTTP 默认 size=25；UI 支持 10/25/50/100，按稳定 key/subject 排序后分页。
 
-抽屉关闭生命周期使用原生公开 `closed` 事件：业务关闭请求先经过保存锁与丢弃检查，
-实际组件和本轮 kind 标记保留至原生释放完成，随后卸载并恢复原触发按钮或公开回退目标。
-这使 SDK 注册在原生 focus-trap 释放时仍有效；不得用立即卸载或延迟计时器绕过该顺序。
-重开使用独立组件周期，迟到的旧 closed 不影响新周期，也不保留旧最大化状态。
-上述本轮增量仍须对应提交的独立 CI 与部署仓真实浏览器验证；组件测试不能代替生产焦点验收。
+抽屉关闭先经过保存锁与丢弃确认，保留组件与 kind 标记直到原生 `closed`，
+随后卸载并恢复触发按钮或公开回退目标。旧周期的 closed 不影响新周期。
+页面主题、语言、窄屏与组件质量由插件独立 Chromium 门验证；生产身份、持久化、
+授权和退出换号由部署仓组合验收。组件测试不能替代实际浏览器或生产行为。
 
-R24借用连接与R25部署维护轮换为主控在维护者授权范围内的补充裁决，保留“维护者
-可复核设计”来源限定，不表示维护者已逐项批准。标准事务/轮换边界引用固定正式宿主
-README“账号与client凭据V2”“受限维护CLI”公开契约，不由本API新增宿主承诺。
+R24 借用连接与 R25 部署维护轮换是主控在维护者授权范围内补充的“维护者可复核设计”，
+不表示维护者逐项批准。标准事务及轮换边界以固定正式宿主公开契约为准，
+本 API 不增加宿主承诺。
 
 ## 身份与事务
 
@@ -148,7 +143,7 @@ NAMESPACE 规范输入为 `company`、`company.*`、`!company` 或 `!company.*`�
 `.*` 含自身及所有后代；`!company.*` 表示 main 内除 company 子树之外的允许域，
 `!company` 仅排除 company 自身。旧双字段读取等价转换，新输出不含descendants；
 混合 `.*` 与旧字段拒绝。末尾孤立点、裸 !、多重 !、非法通配符及非法点分隔拒绝。
-完整规则见 README“权限表达式规则”。补集与正向 grant 使用同一动作与 ID 规则，不是全局 deny。
+完整规则见 [权限表达式规则](application-groups.md#权限表达式规则)。补集与正向 grant 使用同一动作与 ID 规则，不是全局 deny。
 TENANT METADATA/MCP_SERVER/AI 不接受 namespace 表达式。列表同scope READ/LIST求交后
 跨scope求并，相关namespace与IDs不展平。固定V2查询上限256项、每项包含/排除各128、
 IDs256、交集配对4096；已有1000 grants目录仍可读，超限评估整体拒绝，不截断。
@@ -205,11 +200,8 @@ CLIENT_SECRET_ROTATE。不记录创建/资料更新，不包含secret/hash/hint/
 保持issuer；SQL在items分页和total前统一限制可信issuer，包含同issuer跨组和已退役/
 删除组历史。MANAGE-only和无READ返回403，跨issuer不泄漏。无组目标账号事件只记
 actor当前可信组，有成员关系则按操作前所属组逐组记录。账号/actor/组删除不改写
-历史标识，无账号/组级联外键；groupId只是事件归属，不改变IDENTITY授权范围。正式插件 `862ccf9`（CI `40803869433`、jar SHA256 前缀 `99f1`）已包含审计接口、存储及参与者接线，独立 PostgreSQL 生命周期门已执行。
-此前本地检查点针对当时正式宿主输入通过 Java 286、PostgreSQL 108、生命周期 24 及 UI 111 项，
-该数量保留为历史记录，不作为当前 UI 测试总数。d099 成功 CI `40950658945` 的独立
-Java/PG 门见本文顶部；后续未提交变更仍须对应最终提交 CI 与产物检查，生产 HTTP、
-根仓 UI 与 Compose 组合仍须独立验收。
+历史标识，无账号/组级联外键；groupId只是事件归属，不改变IDENTITY授权范围。当前审计存储、控制器和生命周期参与者实现上述行为。历史独立检查见
+[验证记录](validation.md)，不作为当前 UI 矩阵数量或生产组合通过证明。
 
 ### 标准账号与错误状态
 
@@ -244,7 +236,7 @@ HTTP/CSRF仍需部署组合验证，不把直接控制器测试当作网络请�
 
 同一clientId跨应用组重复登记返回409 `client_already_assigned`。上述唯一性冲突在事务写入边界精确分类，不改变目录、修订、epoch或审计；CAS412、非法输入/引用400及权限403保持。组显示名和应用权限name不新增唯一约束；Snapshot损坏数据校验仍独立失败关闭。
 
-内联编辑（组、scope、应用）遇到409/412时保留草稿并锁定输入和保存；取消仍可聚焦及点击，脏草稿必须经显式丢弃确认。取消丢弃继续保留草稿；确认后退出编辑。冲突提示的刷新同样先确认丢弃，再重新读取服务端数据并恢复可编辑状态，不自动重试原写入。保存期间输入、保存及取消均禁用，事件入口也拒绝重复保存/取消。四类抽屉遵循同一冲突/保存边界。本轮候选复用公开 KsDrawer 默认 header/title、原生最大化及关闭 SVG、body padding 和 footer slot，表单复用 KsForm/KsFormItem 的 ks-horizontal 规范。保存期间原生关闭按钮隐藏、编辑和 footer 操作禁用，beforeClose 仍拒绝关闭；纯呈现的原生最大化允许切换，不改变字段、不提交也不导航，不替换全局按钮或派生/转接抽屉 setup；原生组件重建使最大化在重开后复位，不访问组件私有状态。drawer-kind 标记覆盖真实 drawer 的 header/body/footer，焦点与 Escape 继续通过公开 shadow overlay SDK 管理。实际语言、主题、窄屏与 footer 贴底仍须由部署仓生产浏览器验证。
+内联编辑（组、scope、应用）遇到409/412时保留草稿并锁定输入和保存；取消仍可聚焦及点击，脏草稿必须经显式丢弃确认。取消丢弃继续保留草稿；确认后退出编辑。冲突提示的刷新同样先确认丢弃，再重新读取服务端数据并恢复可编辑状态，不自动重试原写入。保存期间输入、保存及取消均禁用，事件入口也拒绝重复保存/取消。四类抽屉遵循同一冲突/保存边界。实现复用公开 KsDrawer 默认 header/title、原生最大化及关闭 SVG、body padding 和 footer slot，表单复用 KsForm/KsFormItem 的 ks-horizontal 规范。保存期间原生关闭按钮隐藏、编辑和 footer 操作禁用，beforeClose 仍拒绝关闭；纯呈现的原生最大化允许切换，不改变字段、不提交也不导航，不替换全局按钮或派生/转接抽屉 setup；原生组件重建使最大化在重开后复位，不访问组件私有状态。drawer-kind 标记覆盖真实 drawer 的 header/body/footer，焦点与 Escape 继续通过公开 shadow overlay SDK 管理。语言、主题、窄屏与 footer 贴底由插件独立真实 Chromium 门验证；生产身份、保存和授权由部署仓验证。
 
 用户、应用权限及用户授予列表通过公开KsFilter configuration将已支持字段设为可分组，使原生高级筛选Add condition实际创建条件。permission支持key精确匹配、name包含及scopeKeys；用户支持subject精确匹配，用户授予另支持scopeKeys。同一列表的原生条件与深链条件按AND求交，scopeKeys单条件内仍按任一值匹配；URL编码与历史回退保留条件和结果。未支持的OR或比较符明确拒绝，不降级扩大列表。此配置不改变服务端授权范围。
 
@@ -317,7 +309,7 @@ subject 慢读的同时交错，也不代替生产组合及浏览器验收。
 本地组件回归检查详情 DOM 连续性、授权重读、query 保留、迟到回传、tenant 变化与拒绝，
 不以 Vue render 次数作为标准；实际浏览器呈现、独立 CI 和生产组合验收仍须分别执行。
 
-## AI permission grant（候选，待正式发布）
+## AI permission grant
 
 现有 permission CRUD 接受以下新增形状，不增加接口或存储模型：
 
