@@ -51,6 +51,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Verify persistent Release publication protocol without building
+        working-directory: rbac
+        run: python3 scripts/test-publish-release.py
       - name: Extract published host compilation contract
         id: host_contract
         run: rbac/scripts/prepare-host.sh

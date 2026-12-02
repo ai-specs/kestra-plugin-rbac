@@ -1,0 +1,41 @@
+name: Publish verified RBAC Release
+
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: plugin-release-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify persistent Release publication protocol
+        run: python3 scripts/test-publish-release.py
+      - name: Publish the exact successful source artifact without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-release.py .work/plugin-release
+      - name: Upload verified persistent Release receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-release-${{ github.event.workflow_run.head_sha }}
+          path: .work/plugin-release/release-receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
