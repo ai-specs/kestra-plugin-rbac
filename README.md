@@ -1,5 +1,8 @@
 # kestra-plugin-rbac
 
+每个正式 Release 的发布文字说明 jar、完整报告 ZIP、来源 manifest 和 `SHA256SUMS` 的用途，
+提供摘要检查命令、编译宿主和成功源 CI 链接，并提醒替换 jar 后重启 JVM。
+
 > 应用组、scope、统一应用权限、派生支持集、用户授予、内置/退役约束和业务存储由本仓实现；宿主提供标准 OIDC 与公开协议机制。统一权限模型、DTO 和初始化输入见 `docs/application-groups.md` 顶部。
 
 > 当前目标以维护者应用组模型为准；本仓自足契约见 `docs/application-groups.md` 和 `docs/management-api.md`。正式 CI 及 root 组合验收必须对应最终提交，历史记录不能替代。
