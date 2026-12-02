@@ -2,6 +2,9 @@
 
 每个正式 Release 的发布文字说明 jar、完整报告 ZIP、来源 manifest 和 `SHA256SUMS` 的用途，
 提供摘要检查命令、编译宿主和成功源 CI 链接，并提醒替换 jar 后重启 JVM。
+当前没有语义版本发布分支，GitHub Latest 与轻量 `dev` tag 均跟随最新成功发布的提交。
+`dev` 是渠道指针，不重复创建一套 Release 资产；旧提交晚完成不得倒退渠道。
+固定部署继续使用 `commit-<40位SHA>` Release ID 与资产摘要，不使用浮动渠道。
 
 > 应用组、scope、统一应用权限、派生支持集、用户授予、内置/退役约束和业务存储由本仓实现；宿主提供标准 OIDC 与公开协议机制。统一权限模型、DTO 和初始化输入见 `docs/application-groups.md` 顶部。
 
