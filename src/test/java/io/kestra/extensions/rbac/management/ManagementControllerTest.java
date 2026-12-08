@@ -178,7 +178,8 @@ class ManagementControllerTest {
     }
     @Test void mixedUnknownScopeCannotUseKnownSubsetAndHasNoSideEffects()throws Exception {
         var s=setup(4,Set.of(MANAGER,"unknown-scope"));String before=s.store.readCurrent().canonicalJson();
-        assertFalse(response(s.controller.capabilities("main",owner(),"console")).path("allowed").booleanValue());
+        // Zero effective management capability must fail closed since REQ-0417 removed the host EXTENSION gate.
+        assertEquals(403,s.controller.capabilities("main",owner(),"console").code());
         assertEquals(403,s.controller.updateRuntimeScope("main","console",clientKey(),scopeKey(),owner(),"\"1\"",json(scopeBody())).code());
         assertEquals(403,s.controller.runtimePolicy("main","console",clientKey(),owner()).code());
         assertEquals(before,s.store.readCurrent().canonicalJson());verifyNoInteractions(s.users,s.applications);

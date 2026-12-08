@@ -149,6 +149,10 @@ public final class ManagementController {
             var targets=applicationGroupId==null?context.managementTargets():Set.of(target);
             boolean lr=targets.stream().anyMatch(id->context.authorizeManagement(LOCAL_POLICY,READ,id));
             boolean lm=targets.stream().anyMatch(id->context.authorizeManagement(LOCAL_POLICY,MANAGE,id));
+            // REQ-0417 removed the host EXTENSION gate: this extension must deny its own
+            // capability metadata (runtime client id, scope declarations) to identities
+            // without any management grant on the target group.
+            if(!(ir||im||lr||lm))throw new Failure(403,"access_denied");
             var capabilities=new java.util.LinkedHashMap<String,Object>();
             capabilities.put("allowed",ir||im||lr||lm);capabilities.put("subject",context.identity().subject());
             capabilities.put("applicationGroupId",target);capabilities.put("runtimeApplicationClientId",runtimeApplicationClientId);
