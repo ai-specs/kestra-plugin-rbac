@@ -15,7 +15,7 @@ public final class ApplicationGroupRuntimeConfiguration {
     @Requires(property="kestra.rbac.application-groups.enabled",value="true")
     @Requires(beans=DataSource.class)
     public ApplicationGroupDirectoryStore applicationGroupDirectoryStore(DataSource source,OidcProtocolStateV1 protocol) {
-        return new ApplicationGroupDirectoryStore(io.micronaut.data.connection.jdbc.advice.DelegatingDataSource.unwrapDataSource(source),protocol::lockSecurityState);
+        return ApplicationGroupDirectoryStore.postgresAuthorizationSnapshots(io.micronaut.data.connection.jdbc.advice.DelegatingDataSource.unwrapDataSource(source),protocol::lockSecurityState);
     }
 
 }

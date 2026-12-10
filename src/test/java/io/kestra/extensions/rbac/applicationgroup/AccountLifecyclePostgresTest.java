@@ -74,7 +74,7 @@ class AccountLifecyclePostgresTest {
         when(environment.getProperty(eq("kestra.rbac.application-groups.enabled"),eq(Boolean.class))).thenReturn(java.util.Optional.of(true));
         assertTrue(new OidcSetupService(source,configuration,environment).ready());
         protocol=new OidcProtocolState(ISSUER,"ui",new OidcInstallationReceipt(temporary.resolve("receipt")),mapper);
-        store=new ApplicationGroupDirectoryStore(source,protocol::lockSecurityState);store.initializeSchema();
+        store=new io.kestra.extensions.rbac.ApplicationGroupRuntimeConfiguration().applicationGroupDirectoryStore(source,protocol);store.initializeSchema();
         var permissions=List.of(new ApplicationPermission("admin","Admin","",Set.of("admin"),List.of(),List.of(
             new ApplicationGroupPolicy.ManagementGrant(ApplicationGroupPolicy.ManagementDomain.IDENTITY,Set.of(ApplicationGroupPolicy.ManagementAction.READ,ApplicationGroupPolicy.ManagementAction.MANAGE)),
             new ApplicationGroupPolicy.ManagementGrant(ApplicationGroupPolicy.ManagementDomain.LOCAL_POLICY,Set.of(ApplicationGroupPolicy.ManagementAction.READ,ApplicationGroupPolicy.ManagementAction.MANAGE))),"",true,1));

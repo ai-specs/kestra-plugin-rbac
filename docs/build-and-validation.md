@@ -82,6 +82,9 @@ suite为`io.kestra.extensions.rbac.applicationgroup.AccountLifecyclePostgresTest
 全部表消失并可重试、当前五张表与内置组保护、重复初始化零变更、部分旧存储拒绝、
 并发仅一次成功、仅首账号获得可编辑 typed scope。它与原生命周期门一起运行，使用
 同一正式宿主 provenance，不能用H2或纯默认计划测试替代。
+普通授权 PostgreSQL 组还验证安全写事务持锁期间的身份和策略读取、撤权提交后的新读取、
+只读快照不能执行目录写入，以及授权依赖故障的状态和副作用。该组使用签名测试身份，
+不替代根仓生产登录和组合验收。
 Controller互删/互停用检查一个成功及一个明确安全拒绝/冲突，不接受任意RuntimeException。
 SQL和投影依赖故障保持503并验证无副作用。检查器核对两个suite的精确名称集合、PostgreSQL及hostImage/executable hash；摘要gatePassed仅
 表示此门通过，不表示整仓可发布。正式HTTP/CSRF、插件浏览器及Compose仍须独立验收。

@@ -53,7 +53,7 @@ public final class ApplicationGroupRuntimePolicies {
     public Context open(TrustedIdentityV1.Identity identity,String tenant) {
         try {
             if(directory instanceof ApplicationGroupDirectoryService service)
-                return service.transaction(connection->openAuthorization(connection,identity,tenant));
+                return service.authorizationSnapshot(connection->openAuthorization(connection,identity,tenant));
             return context(identity,tenant,List.copyOf(directory.boundaries()),directory.runtimePolicy());
         } catch(RuntimeException failure) {
             throw authorizationFailure(failure);

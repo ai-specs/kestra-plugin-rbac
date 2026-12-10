@@ -38,6 +38,7 @@ public final class ApplicationGroupDirectoryStore {
 
     private final DataSource source;
     private final ConnectionGuard connectionGuard;
+    private final boolean readOnlyAuthorizationSnapshots;
     private final ObjectMapper mapper=new ObjectMapper()
         .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -48,8 +49,19 @@ public final class ApplicationGroupDirectoryStore {
     public ApplicationGroupDirectoryStore(DataSource source) { this(source,connection->{}); }
 
     public ApplicationGroupDirectoryStore(DataSource source,ConnectionGuard connectionGuard) {
-        this.source=Objects.requireNonNull(source);this.connectionGuard=Objects.requireNonNull(connectionGuard);
+        this(source,connectionGuard,false);
     }
+
+    public static ApplicationGroupDirectoryStore postgresAuthorizationSnapshots(DataSource source,ConnectionGuard connectionGuard) {
+        return new ApplicationGroupDirectoryStore(source,connectionGuard,true);
+    }
+
+    private ApplicationGroupDirectoryStore(DataSource source,ConnectionGuard connectionGuard,boolean readOnlyAuthorizationSnapshots) {
+        this.source=Objects.requireNonNull(source);this.connectionGuard=Objects.requireNonNull(connectionGuard);
+        this.readOnlyAuthorizationSnapshots=readOnlyAuthorizationSnapshots;
+    }
+
+    public boolean supportsReadOnlyAuthorizationSnapshot() { return readOnlyAuthorizationSnapshots; }
 
     public void initializeSchema() {
         transaction(connection->{initializeSchema(connection);return null;});
@@ -105,10 +117,10 @@ public final class ApplicationGroupDirectoryStore {
 
     public String builtinGroupId() { return transaction(ApplicationGroupDirectoryStore::builtin); }
 
-    public String builtinGroupId(Connection connection)throws SQLException { requireTransaction(connection);return builtin(connection); }
+    public String builtinGroupId(Connection connection)throws SQLException { requireReadTransaction(connection);return builtin(connection); }
 
     public long catalogRevision(Connection connection)throws SQLException {
-        requireTransaction(connection);
+        requireReadTransaction(connection);
         try(var statement=prepare(connection,"SELECT catalog_revision FROM rbac_application_group_bootstrap WHERE singleton_id=1");var result=statement.executeQuery()) {
             if(!result.next() || result.getLong(1)<0)throw new IllegalStateException("Invalid group catalog revision");
             return result.getLong(1);
@@ -251,7 +263,7 @@ public final class ApplicationGroupDirectoryStore {
     }
 
     public List<Snapshot> readAll(Connection connection)throws SQLException {
-        requireTransaction(connection);
+        requireReadTransaction(connection);
         var snapshots=new ArrayList<Snapshot>();
         try(var statement=prepare(connection,"SELECT state.group_id,state.revision,state.authorization_version,state.document_json,invalidation.authorization_version FROM rbac_application_group_state state LEFT JOIN rbac_application_group_invalidation invalidation ON state.group_id=invalidation.group_id ORDER BY state.group_id");var result=statement.executeQuery()) {
             while(result.next()) {
@@ -308,10 +320,34 @@ public final class ApplicationGroupDirectoryStore {
 
     public interface ConnectionGuard { void lock(Connection connection)throws SQLException; }
 
+    private void requireReadTransaction(Connection connection)throws SQLException {
+        if(readOnlyAuthorizationSnapshots && !connection.getAutoCommit() && connection.isReadOnly()
+            && connection.getTransactionIsolation()==Connection.TRANSACTION_REPEATABLE_READ)return;
+        requireTransaction(connection);
+    }
+
     private static void requireTransaction(Connection connection)throws SQLException {
         if(connection.getAutoCommit() || connection.isReadOnly()
             || connection.getTransactionIsolation()!=Connection.TRANSACTION_READ_COMMITTED)
             throw new IllegalStateException("Writable READ_COMMITTED transaction required");
+    }
+
+    /** Snapshot reads are separate from the security write transaction and never acquire its lock. */
+    public <T>T authorizationSnapshot(Work<T> work) {
+        if(!readOnlyAuthorizationSnapshots)return transaction(work);
+        try(var connection=source.getConnection()) {
+            if(!"PostgreSQL".equals(connection.getMetaData().getDatabaseProductName()))
+                throw new SQLException("Authorization snapshots require PostgreSQL");
+            connection.setReadOnly(true);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            connection.setAutoCommit(false);
+            try {
+                var result=work.run(connection);connection.commit();return result;
+            } catch(SQLException|RuntimeException failure) {
+                try{connection.rollback();}catch(SQLException rollback){failure.addSuppressed(rollback);}
+                throw failure;
+            }
+        }catch(SQLException failure){throw reclassified(failure);}
     }
 
     public <T>T transaction(Work<T> work) {

@@ -45,6 +45,8 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
     }
 
     public <Target> Target transaction(ApplicationGroupDirectoryStore.Work<Target> work) { return store.transaction(work); }
+    public <Target> Target authorizationSnapshot(ApplicationGroupDirectoryStore.Work<Target> work) { return store.authorizationSnapshot(work); }
+    @Override public boolean supportsReadOnlyAuthorizationSnapshot() { return store.supportsReadOnlyAuthorizationSnapshot(); }
     public List<Snapshot> snapshots(Connection connection)throws SQLException { return store.readAll(connection); }
     public Snapshot find(Connection connection,String groupId)throws SQLException {
         return snapshots(connection).stream().filter(value->value.group().id().equals(groupId)).findFirst()

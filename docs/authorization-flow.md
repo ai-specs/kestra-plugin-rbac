@@ -58,6 +58,11 @@ BUSINESS_INSTANCE 旧记录不授予普通数据权限，未知 SYSTEM 操作不
 读取新快照。该时限不是撤销已获准副作用的保证。metadata 更新不误推进组 epoch；
 用户授予、有效支持和成员变化按契约推进身份版本，typed grants 更新推进策略版本。
 
+普通身份授权与策略读取使用 PostgreSQL 的只读 `REPEATABLE_READ`，不取得写侧安全锁。
+插件向宿主显式声明支持借用只读连接。打开策略快照时重新核对账号版本、client、组 epoch
+和 scope；写事务提交后启动的新读取必须看到变化。该行为只适用于包含公开只读契约的
+固定宿主，正式状态以对应提交的 CI 和发布为准。
+
 管理写入在宿主公开安全锁下使用借用的同一 READ_COMMITTED 连接，复查可信调用人、
 双域管理权、对象 If-Match、引用和最后管理员。插件参与者不得另开事务或
 commit/rollback/close 宿主连接。账号删除先清理全部组内该 issuer/subject 的授予并

@@ -122,4 +122,41 @@ class AuthorizationDependencyPostgresTest {
         verify(context,timeout(3000).times(1)).close();
         assertEquals(0,effects.get());assertEquals(before,state());
     }
+    @Test void ordinaryIdentityAndPolicyReadWithoutWriterLockAndSeeCommittedRevocation() throws Exception {
+        assertTrue(f.service.supportsReadOnlyAuthorizationSnapshot());
+        var runtime=new ApplicationGroupRuntimePolicies(f.service,f.trusted);
+        var oldIdentity=actor(f.trusted::currentForAuthorization);
+        try(var worker=Executors.newSingleThreadExecutor();var writer=f.source.getConnection()) {
+            writer.setAutoCommit(false);
+            writer.setTransactionIsolation(java.sql.Connection.TRANSACTION_READ_COMMITTED);
+            f.protocol.lockSecurityState(writer);
+            try {
+                try(var update=writer.prepareStatement("UPDATE oidc_user SET authentication_version=authentication_version+1 WHERE username=?")) {
+                    update.setString(1,"first");assertEquals(1,update.executeUpdate());
+                }
+                var read=worker.submit(()->actor(()->{
+                    try(var context=runtime.open(signed,"main")){return context.identity().subject();}
+                }));
+                assertEquals("first",read.get(4,TimeUnit.SECONDS));
+                writer.commit();
+            } finally {writer.rollback();}
+        }
+        var rejected=assertThrows(ApplicationGroupRuntimePolicies.Rejected.class,()->runtime.open(oldIdentity,"main"));
+        assertEquals(ApplicationGroupRuntimePolicies.Failure.INVALID_IDENTITY,rejected.failure());
+        var effects=new AtomicInteger();
+        assertEquals(403,http(runtime,f.trusted,Runnable::run,effects));
+        assertEquals(0,effects.get());
+    }
+
+    @Test void authorizationSnapshotCannotBeUsedToWriteDirectory() {
+        var failure=assertThrowsExactly(IllegalStateException.class,()->f.service.authorizationSnapshot(connection->{
+            assertTrue(connection.isReadOnly());
+            assertEquals(java.sql.Connection.TRANSACTION_REPEATABLE_READ,connection.getTransactionIsolation());
+            f.store.delete(connection,"other",1);
+            return null;
+        }));
+        assertEquals("Writable READ_COMMITTED transaction required",failure.getMessage());
+        assertTrue(f.store.readAll().stream().anyMatch(snapshot->snapshot.group().id().equals("other")));
+    }
+
 }

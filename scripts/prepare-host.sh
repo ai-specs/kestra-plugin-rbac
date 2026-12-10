@@ -24,6 +24,8 @@ for contract,version in [('io.kestra.webserver.rbac.TypedAuthorization','CONTRAC
     if contract.endswith('NamespaceDomain'):
         for field,value in [('MAX_TERMS',256),('MAX_SELECTORS',128),('MAX_IDS',256),('MAX_PAIRS',4096)]:
             assert f'public static final int {field} = {value};' in signature, 'Unexpected published domain limit: '+field
+projection_signature=subprocess.check_output(['javap','-classpath',path,'io.kestra.webserver.oidc.ApplicationGroupProtocolProjectionV2'],text=True)
+assert 'public default boolean supportsReadOnlyAuthorizationSnapshot();' in projection_signature, 'Published authorization snapshot opt-in required'
 term_signature=subprocess.check_output(['javap','-classpath',path,'io.kestra.core.models.NamespaceDomain$Term'],text=True)
 assert 'excludedSubtrees()' in term_signature and 'resourceIds()' in term_signature, 'Correlated exclusions and IDs required'
 query_signature=subprocess.check_output(['javap','-classpath',path,'io.kestra.webserver.rbac.TypedAuthorization$QueryDomain'],text=True)

@@ -54,10 +54,12 @@ authorization_required={
     'signedContextRealDirectorySqlFailureIs503AndRestoresWithoutSideEffects',
     'signedContextPolicySqlFailureIs503ThroughSynchronousAndAsynchronousBegin',
     'signedContextAuthorizeExplicitFailuresAre503SecurityAndUnknownRemain403',
+    'ordinaryIdentityAndPolicyReadWithoutWriterLockAndSeeCommittedRevocation',
+    'authorizationSnapshotCannotBeUsedToWriteDirectory',
 }
-assert int(authorization.get('tests','0'))==3 and all(int(authorization.get(key,'0'))==0 for key in ('failures','errors','skipped')), 'Authorization dependency PostgreSQL cases missing or failed'
+assert int(authorization.get('tests','0'))==len(authorization_required) and all(int(authorization.get(key,'0'))==0 for key in ('failures','errors','skipped')), 'Authorization dependency PostgreSQL cases missing or failed'
 assert {case.get('name','').removesuffix('()') for case in authorization.findall('testcase')}==authorization_required, 'Authorization dependency named cases differ'
-summary['authorizationDependency']={'suite':authorization_name,'tests':3,'failures':0,'errors':0,'skipped':0,'signedTestJwt':True,'publishedHttpFilter':True,'backend':'PostgreSQL','productionLogin':False}
+summary['authorizationDependency']={'suite':authorization_name,'tests':len(authorization_required),'failures':0,'errors':0,'skipped':0,'signedTestJwt':True,'publishedHttpFilter':True,'backend':'PostgreSQL','productionLogin':False}
 initial_name='io.kestra.extensions.rbac.applicationgroup.InitialApplicationGroupPostgresTest'
 initial=ET.parse(Path(sys.argv[1])/('TEST-'+initial_name+'.xml')).getroot()
 initial_required={
