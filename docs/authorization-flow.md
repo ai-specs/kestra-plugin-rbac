@@ -69,15 +69,21 @@ commit/rollback/close 宿主连接。账号删除先清理全部组内该 issuer
 保护最后管理员，再由宿主删除标准账号和撤销协议凭据；任一异常整体回滚。
 密码、启停及 secret 轮换只记录约定的生命周期审计，明文凭据只返回一次且不写日志。
 
-## 普通授权读取预算（实施前声明）
+## 普通授权读取预算（实施前声明与实现记录）
 
-当前状态：普通身份授权打开一个只读 `REPEATABLE_READ` 快照后，在同一条连接内依次执行
-身份核验、边界投影和策略投影。三条路径各自读取并反序列化全部组文档
-（`ApplicationGroupDirectoryStore.readAll` 三次）；边界投影还逐组查询 `builtinGroupId`、
-逐应用查询 `client`、对含登录 client 的组逐授予查询 `account`，最后再读一次
-`catalogRevision`。每条语句超时 5 秒。一个组的普通请求，授权准备成本也随其他组的目录
-规模增长。该实现尚未达到 [管理方案 §5](rbac-management-plan.md) 的性能预算：每边界最多
-一次当前 revision 查询；禁止每个 grant／operation 往返数据库。
+实现状态（2026-12-30，阶段一）：普通身份授权在一个只读 `REPEATABLE_READ` 快照内只读一次目录
+（`ApplicationGroupDirectoryService.read`：组文档、内置组 id、目录 revision 共三条语句），身份核验、
+边界投影和策略投影复用同一份 `DirectoryRead`；登录 client 注册每次授权查一次而不是每个应用一次。
+一次授权的成本是固定的：目录语句 3 条、`protocol.client` 2 次、`protocol.account` 1 次 + 持有登录
+client 的那个组的授予数（该组全局最多一个）。剩余的逐授予 `account` 查询只能由宿主 SPI 批量接口
+消除（阶段二，经 overlay 发布）。验收见 `ApplicationGroupAuthorizationReadBudgetTest`（已登记进
+`check-application-project-tests.py`）：1 组与 51 组的语句数、协议调用数必须相等；旧实现在 51 组时
+为 55 条语句、52 次 `client`。p95 在本地 PostgreSQL、51 组、n=300 下为 8.73 ms（50 ms 上限强制生效）。
+
+实现前原状：三条路径各自读取并反序列化全部组文档（`readAll` 三次），边界投影逐组查
+`builtinGroupId`、逐应用查 `client`，再读一次 `catalogRevision`；每条语句超时 5 秒，成本随其他组
+规模增长。该状态未达到 [管理方案 §5](rbac-management-plan.md) 的性能预算：每边界最多一次当前
+revision 查询；禁止每个 grant／operation 往返数据库。
 
 实施前按 §5 声明如下，数值已由维护者确认（2026-12-30），作为验收依据：
 
@@ -91,10 +97,10 @@ commit/rollback/close 宿主连接。账号删除先清理全部组内该 issuer
 | 时延 | 本地 PostgreSQL、N=50：单次普通授权 p95 不超过 50 ms；未测量前不称性能通过 |
 | 正确性 | 撤权、快照一致性、60 秒时效失败关闭的现有测试全部保留并全绿 |
 
-分工：阶段一仅改本仓，在同一条快照连接内目录只读一次并向下传递，去掉逐组
-`builtinGroupId` 查询；不改 SPI，不改事务与隔离级别，`Context` 返回前读取事务结束。
-阶段二需要宿主 SPI（经 overlay 发布）批量解析 `account`／`client`，消掉逐授予、逐应用
-往返。语句数断言与 p95 测量都写入交付记录。
+分工：阶段一（已完成，仅改本仓）在同一条快照连接内目录只读一次并向下传递，去掉逐组
+`builtinGroupId` 与逐应用 `client` 查询；不改 SPI，不改事务与隔离级别，`Context` 返回前读取事务
+结束。阶段二需要宿主 SPI（经 overlay 发布）批量解析 `account`，消掉持有登录 client 的组内逐授予
+往返。语句数断言与 p95 测量写入本节。
 
 ## Flow 执行与依赖
 

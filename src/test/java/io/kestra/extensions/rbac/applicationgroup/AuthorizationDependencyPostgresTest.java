@@ -96,7 +96,9 @@ class AuthorizationDependencyPostgresTest {
     }
     @Test void signedContextPolicySqlFailureIs503ThroughSynchronousAndAsynchronousBegin()throws Exception {
         var before=state();var service=spy(f.service);
-        doThrow(new java.sql.SQLException("private policy query")).when(service).runtimePolicy(any(java.sql.Connection.class));
+        // One catalog read serves identity, boundaries and the policy projection, so the revision query behind
+        // the policy now runs inside read() rather than in a separate runtimePolicy(Connection) statement.
+        doThrow(new java.sql.SQLException("private policy query")).when(service).read(any(java.sql.Connection.class));
         var runtime=new ApplicationGroupRuntimePolicies(service,f.trusted);var effects=new AtomicInteger();
         for(boolean async:new boolean[]{false,true})try(var executor=Executors.newSingleThreadExecutor()) {
             assertEquals(503,http(runtime,f.trusted,async?executor:Runnable::run,effects));

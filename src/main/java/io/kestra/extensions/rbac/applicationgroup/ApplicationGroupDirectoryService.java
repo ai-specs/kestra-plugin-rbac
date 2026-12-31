@@ -48,12 +48,23 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
     public <Target> Target authorizationSnapshot(ApplicationGroupDirectoryStore.Work<Target> work) { return store.authorizationSnapshot(work); }
     @Override public boolean supportsReadOnlyAuthorizationSnapshot() { return store.supportsReadOnlyAuthorizationSnapshot(); }
     public List<Snapshot> snapshots(Connection connection)throws SQLException { return store.readAll(connection); }
-    public Snapshot find(Connection connection,String groupId)throws SQLException {
-        return snapshots(connection).stream().filter(value->value.group().id().equals(groupId)).findFirst()
+    public Snapshot find(Connection connection,String groupId)throws SQLException { return find(snapshots(connection),groupId); }
+    private static Snapshot find(List<Snapshot> snapshots,String groupId) {
+        return snapshots.stream().filter(value->value.group().id().equals(groupId)).findFirst()
             .orElseThrow(ApplicationGroupChanges.NotFound::new);
     }
-    public GroupView view(Connection connection,Snapshot snapshot)throws SQLException {
-        var group=snapshot.group();return new GroupView(group.id(),"main",issuer,group.displayName(),group.active(),group.revision(),group.authorizationVersion(),group.id().equals(store.builtinGroupId(connection)),group.description(),snapshot.counts());
+    /** One consistent read of the group catalog on a connection. Every projection inside one authorization
+     * boundary reuses it, so the boundary costs a fixed number of directory statements regardless of how many
+     * unrelated groups exist (management plan §5: at most one current-revision query per boundary). */
+    public record DirectoryRead(List<Snapshot> snapshots,String builtinGroupId,long catalogRevision) {
+        public DirectoryRead { snapshots=List.copyOf(snapshots); }
+    }
+    public DirectoryRead read(Connection connection)throws SQLException {
+        return new DirectoryRead(store.readAll(connection),store.builtinGroupId(connection),store.catalogRevision(connection));
+    }
+    public GroupView view(Connection connection,Snapshot snapshot)throws SQLException { return view(store.builtinGroupId(connection),snapshot); }
+    private GroupView view(String builtin,Snapshot snapshot) {
+        var group=snapshot.group();return new GroupView(group.id(),"main",issuer,group.displayName(),group.active(),group.revision(),group.authorizationVersion(),group.id().equals(builtin),group.description(),snapshot.counts());
     }
     public String builtinGroupId(Connection connection)throws SQLException { return store.builtinGroupId(connection); }
     public long catalogRevision(Connection connection)throws SQLException { return store.catalogRevision(connection); }
@@ -79,10 +90,13 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
         requireAdministrators(connection,snapshots(connection),policy,null,null);
     }
     @Override public void verifyIdentity(Connection connection,io.kestra.webserver.oidc.TrustedIdentityV1.Identity identity)throws SQLException {
+        verifyIdentity(connection,identity,snapshots(connection));
+    }
+    public void verifyIdentity(Connection connection,io.kestra.webserver.oidc.TrustedIdentityV1.Identity identity,List<Snapshot> snapshots)throws SQLException {
         if(identity==null || identity.contractVersion()!=1 || !issuer.equals(identity.issuer()) || !"main".equals(identity.tenant()))
             throw new IdentityLifecycleGuardV1.Rejected(IdentityLifecycleGuardV1.Failure.FORBIDDEN);
         var account=protocol.account(connection,issuer,identity.subject());var client=protocol.client(connection,issuer,identity.clientId());
-        var snapshot=find(connection,identity.applicationGroupId());
+        var snapshot=find(snapshots,identity.applicationGroupId());
         var application=snapshot.applications().stream().filter(value->value.clientId().equals(identity.clientId())).findFirst();
         if(account.isEmpty() || !account.get().active() || !account.get().canLogin()
             || account.get().authenticationVersion()!=identity.authenticationVersion() || client.isEmpty() || !client.get().active()
@@ -93,14 +107,19 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
             throw new IdentityLifecycleGuardV1.Rejected(IdentityLifecycleGuardV1.Failure.FORBIDDEN);
     }
     @Override public List<Boundary> boundaries(Connection connection)throws SQLException {
+        return boundaries(connection,new DirectoryRead(snapshots(connection),store.builtinGroupId(connection),0));
+    }
+    public List<Boundary> boundaries(Connection connection,DirectoryRead read)throws SQLException {
         var result=new ArrayList<Boundary>();
-        for(var snapshot:snapshots(connection)) {
+        // Only one group can register the login client, and the old loop looked that same registration up once per
+        // application in every group before discarding it. Read it once for the whole boundary.
+        var loginClient=protocol.client(connection,issuer,loginClientId);
+        for(var snapshot:read.snapshots()) {
             var audiences=new HashSet<String>();var reachable=new HashSet<String>();
             for(var application:snapshot.applications()) {
                 audiences.addAll(application.audiences());
-                var client=protocol.client(connection,issuer,application.clientId());
-                if(!application.clientId().equals(loginClientId) || client.isEmpty() || !client.get().active()
-                    || !client.get().configuredLoginClient() || !snapshot.group().active())continue;
+                if(!application.clientId().equals(loginClientId) || loginClient.isEmpty() || !loginClient.get().active()
+                    || !loginClient.get().configuredLoginClient() || !snapshot.group().active())continue;
                 for(var grant:snapshot.userGrants()) {
                     if(!issuer.equals(grant.issuer()))throw new IllegalStateException("Foreign group grant issuer");
                     var account=protocol.account(connection,issuer,grant.subject());
@@ -108,7 +127,7 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
                         reachable.addAll(snapshot.eligibleScopeKeys(application.clientId(),issuer,grant.subject()));
                 }
             }
-            result.add(new Boundary(view(connection,snapshot),snapshot.scopes().stream()
+            result.add(new Boundary(view(read.builtinGroupId(),snapshot),snapshot.scopes().stream()
                 .map(scope->new ScopeView(snapshot.group().id(),scope.key(),scope.name(),scope.description(),scope.revision())).toList(),
                 audiences,reachable,PROTOCOL_SCOPES,loginClientId));
         }
@@ -164,8 +183,11 @@ public final class ApplicationGroupDirectoryService implements ApplicationGroupD
 
     public ApplicationGroupPolicyStore.Snapshot runtimePolicy() { return transaction(this::runtimePolicy); }
     public ApplicationGroupPolicyStore.Snapshot runtimePolicy(Connection connection)throws SQLException {
-        var policy=projectPolicy(snapshots(connection));
-        return new ApplicationGroupPolicyStore.Snapshot(Math.max(1,catalogRevision(connection)),0,"permission-projection",
+        return runtimePolicy(snapshots(connection),catalogRevision(connection));
+    }
+    public ApplicationGroupPolicyStore.Snapshot runtimePolicy(List<Snapshot> snapshots,long revision) {
+        var policy=projectPolicy(snapshots);
+        return new ApplicationGroupPolicyStore.Snapshot(Math.max(1,revision),0,"permission-projection",
             java.time.Instant.EPOCH,policy,new ApplicationGroupPolicyParser().canonicalJson(policy));
     }
 

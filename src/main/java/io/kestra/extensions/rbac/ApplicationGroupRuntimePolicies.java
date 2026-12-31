@@ -61,14 +61,27 @@ public final class ApplicationGroupRuntimePolicies {
     }
     private Context openAuthorization(java.sql.Connection connection,TrustedIdentityV1.Identity identity,String tenant)throws java.sql.SQLException {
         // The lifecycle borrowed-connection overload below retains its original contract.
+        if(directory instanceof ApplicationGroupDirectoryService service) {
+            // One catalog read serves identity verification, boundary projection and policy projection.
+            var read=service.read(connection);
+            try {
+                service.verifyIdentity(connection,identity,read.snapshots());
+            } catch(io.kestra.webserver.oidc.IdentityLifecycleGuardV1.Rejected failure) {
+                throw identityFailure(failure);
+            }
+            return context(identity,tenant,service.boundaries(connection,read),service.runtimePolicy(read.snapshots(),read.catalogRevision()));
+        }
         try {
             directory.verifyIdentity(connection,identity);
         } catch(io.kestra.webserver.oidc.IdentityLifecycleGuardV1.Rejected failure) {
-            if(failure.failure()==io.kestra.webserver.oidc.IdentityLifecycleGuardV1.Failure.UNAVAILABLE)
-                throw new AuthorizationUnavailableException();
-            throw new Rejected(Failure.INVALID_IDENTITY);
+            throw identityFailure(failure);
         }
         return context(identity,tenant,directory.boundaries(connection),directory.runtimePolicy(connection));
+    }
+    private static RuntimeException identityFailure(io.kestra.webserver.oidc.IdentityLifecycleGuardV1.Rejected failure) {
+        if(failure.failure()==io.kestra.webserver.oidc.IdentityLifecycleGuardV1.Failure.UNAVAILABLE)
+            return new AuthorizationUnavailableException();
+        return new Rejected(Failure.INVALID_IDENTITY);
     }
     static RuntimeException authorizationFailure(RuntimeException failure) {
         if(failure instanceof AuthorizationUnavailableException)return failure;

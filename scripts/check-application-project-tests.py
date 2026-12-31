@@ -20,6 +20,7 @@ REQUIRED['io.kestra.extensions.rbac.declaration.ApplicationScopeDeclarationStore
 REQUIRED['io.kestra.extensions.rbac.declaration.ApplicationScopeDeclarationControllerTest'] = 3
 REQUIRED['io.kestra.extensions.rbac.store.ApplicationScopeDeclarationCommandTest'] = 2
 REQUIRED['io.kestra.extensions.rbac.applicationgroup.ApplicationGroupDirectoryServiceTest'] = 13
+REQUIRED['io.kestra.extensions.rbac.applicationgroup.ApplicationGroupAuthorizationReadBudgetTest'] = 2
 REQUIRED['io.kestra.extensions.rbac.applicationgroup.ApplicationPermissionTest'] = 5
 REQUIRED['io.kestra.extensions.rbac.applicationgroup.ApplicationPermissionControllerTest'] = 12
 REQUIRED['io.kestra.extensions.rbac.applicationgroup.NamespaceExpressionTest'] = 6
