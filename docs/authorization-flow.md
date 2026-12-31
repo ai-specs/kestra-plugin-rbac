@@ -69,6 +69,33 @@ commit/rollback/close 宿主连接。账号删除先清理全部组内该 issuer
 保护最后管理员，再由宿主删除标准账号和撤销协议凭据；任一异常整体回滚。
 密码、启停及 secret 轮换只记录约定的生命周期审计，明文凭据只返回一次且不写日志。
 
+## 普通授权读取预算（实施前声明）
+
+当前状态：普通身份授权打开一个只读 `REPEATABLE_READ` 快照后，在同一条连接内依次执行
+身份核验、边界投影和策略投影。三条路径各自读取并反序列化全部组文档
+（`ApplicationGroupDirectoryStore.readAll` 三次）；边界投影还逐组查询 `builtinGroupId`、
+逐应用查询 `client`、对含登录 client 的组逐授予查询 `account`，最后再读一次
+`catalogRevision`。每条语句超时 5 秒。一个组的普通请求，授权准备成本也随其他组的目录
+规模增长。该实现尚未达到 [管理方案 §5](rbac-management-plan.md) 的性能预算：每边界最多
+一次当前 revision 查询；禁止每个 grant／operation 往返数据库。
+
+实施前按 §5 声明如下；数值经维护者确认后方可作为验收依据：
+
+| 项 | 声明 |
+|---|---|
+| 策略规模 | 目录 N 组，每组不超过 10 个应用、100 条授予；语句数以 N=1 与 N=50 对照 |
+| 语句数 | 一次普通授权的 JDBC 语句数与 N 无关，两次对照必须相等；用计数 Connection 代理断言 |
+| 并发 | 与现有 PostgreSQL 测试一致，单连接顺序；不声明并发 p95 |
+| 连接池 | 沿用宿主默认，不新增连接 |
+| 查询超时 | 5 秒，不变 |
+| 时延 | 本地 PostgreSQL、N=50：单次普通授权 p95 不超过 50 ms；未测量前不称性能通过 |
+| 正确性 | 撤权、快照一致性、60 秒时效失败关闭的现有测试全部保留并全绿 |
+
+分工：阶段一仅改本仓，在同一条快照连接内目录只读一次并向下传递，去掉逐组
+`builtinGroupId` 查询；不改 SPI，不改事务与隔离级别，`Context` 返回前读取事务结束。
+阶段二需要宿主 SPI（经 overlay 发布）批量解析 `account`／`client`，消掉逐授予、逐应用
+往返。语句数断言与 p95 测量都写入交付记录。
+
 ## Flow 执行与依赖
 
 `SafeFlowDependencies` 消费实际 ProcessedFlow 声明。inputs、variables、checks、labels
